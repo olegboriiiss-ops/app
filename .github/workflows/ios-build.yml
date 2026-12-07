@@ -20,7 +20,7 @@ jobs:
           unzip -q Lunaris_SleepApp.zip -d source
           test -d source/SleepApp.xcodeproj
 
-      - name: Validate Core Data model
+      - name: Normalize and validate Core Data model
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -29,22 +29,33 @@ jobs:
           model = Path("source/SleepApp/Resources/SleepApp.xcdatamodeld/SleepApp.xcdatamodel/contents")
           if not model.is_file():
               raise SystemExit(f"Core Data model not found: {model}")
-          root = ET.parse(model).getroot()
+          tree = ET.parse(model)
+          root = tree.getroot()
+          normalized = []
           attributes = []
           for entity in root.iter():
               if entity.tag.rsplit("}", 1)[-1] != "entity":
                   continue
               for attribute in entity:
-                  if attribute.tag.rsplit("}", 1)[-1] == "attribute":
-                      attributes.append((entity.get("name"), attribute.get("name"), attribute.get("attributeType")))
+                  if attribute.tag.rsplit("}", 1)[-1] != "attribute":
+                      continue
+                  kind = (attribute.get("attributeType") or "").strip()
+                  if kind == "Integer32":
+                      attribute.set("attributeType", "Integer 32")
+                      normalized.append(f"{entity.get('name')}.{attribute.get('name')}: Integer32 -> Integer 32")
+                  elif kind == "Integer16":
+                      attribute.set("attributeType", "Integer 16")
+                      normalized.append(f"{entity.get('name')}.{attribute.get('name')}: Integer16 -> Integer 16")
+                  attributes.append((entity.get("name"), attribute.get("name"), attribute.get("attributeType")))
+          tree.write(model, encoding="UTF-8", xml_declaration=True)
+          print(f"Inspected {len(attributes)} Core Data attributes")
+          print("Normalized integer types:")
+          for item in normalized:
+              print("  " + item)
           undefined = [(e, n, t) for e, n, t in attributes if not t or t.strip().lower() == "undefined"]
-          print(f"Core Data model: {model}")
-          print(f"Entities/attributes inspected: {len(attributes)}")
-          print("Attribute types:")
-          for entity, name, kind in attributes:
-              print(f"  {entity}.{name}: {kind}")
           if undefined:
               raise SystemExit("Undefined Core Data attribute types: " + ", ".join(f"{e}.{n}" for e, n, _ in undefined))
+          print("Core Data model validation passed")
           PY
 
       - name: Show Xcode project schemes
