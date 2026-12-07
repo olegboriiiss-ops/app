@@ -24,76 +24,77 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           root = Path("source/SleepApp")
-          changes = {
-              "Services/AlarmSchedulerService.swift": [
-                  ('alarm.label.isEmpty ? "Будильник Lunaris" : alarm.label',
-                   '(alarm.label ?? "").isEmpty ? "Будильник Lunaris" : (alarm.label ?? "Будильник Lunaris")'),
-              ],
-              "Views/Alarm/SmartAlarmSetupView.swift": [
-                  ('.navigationTitle(alarm.label)', '.navigationTitle(alarm.label ?? "Будильник")'),
-                  ('\nextension AlarmEntity: Identifiable {}\n', '\n'),
-              ],
-              "Views/Alarm/WakeAlarmView.swift": [
-                  ('Text(alarm.label.isEmpty ? "Будильник" : alarm.label)',
-                   'Text((alarm.label ?? "").isEmpty ? "Будильник" : (alarm.label ?? "Будильник"))'),
-                  ('targetVolume: alarm.volume', 'targetVolume: Float(alarm.volume)'),
-              ],
-              "ViewModels/PaywallViewModel.swift": [
-                  ('import Foundation', 'import Foundation\nimport StoreKit'),
-              ],
-              "ViewModels/SettingsViewModel.swift": [
-                  ('''            let state = await HealthKitService.shared.requestAuthorization()
-                      healthKitState = state
-                      user?.healthKitAuthorized = (state == .authorized)
-                      save()''',
-                   '''            do {
-                          let state = try await HealthKitService.shared.requestAuthorization()
-                          healthKitState = state
-                          user?.healthKitAuthorized = (state == .authorized)
-                          save()
-                      } catch {
-                          healthKitState = .denied
-                          errorMessage = error.localizedDescription
-                      }'''),
-              ],
-              "Views/Sounds/SoundLibraryView.swift": [
-                  ('''            .background(isPlaying ? LunarisColor.accentBlue.opacity(0.3) : .ultraThinMaterial, in: RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous))''',
-                   '''            .background {
-                          RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous)
-                              .fill(.ultraThinMaterial)
-                              .overlay {
-                                  if isPlaying {
-                                      RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous)
-                                          .fill(LunarisColor.accentBlue.opacity(0.3))
-                                  }
-                              }
-                      }'''),
-              ],
-              "Views/Profile/ProfileView.swift": [
-                  ('\nextension AchievementEntity: Identifiable {}\n', '\n'),
-              ],
-              "Views/Stats/SnoringAnalysisView.swift": [
-                  ('\nextension AudioEventEntity: Identifiable {}\n', '\n'),
-              ],
-              "Views/Stats/CalendarView.swift": [
-                  ('\nextension SleepSessionEntity: Identifiable {}\n', '\n'),
-              ],
-          }
 
-          for relative, replacements in changes.items():
+          def patch(relative, transform):
               path = root / relative
               if not path.is_file():
                   raise SystemExit(f"Expected source file missing: {path}")
-              content = path.read_text()
-              for before, after in replacements:
-                  count = content.count(before)
-                  if count != 1:
-                      raise SystemExit(f"Expected exactly one match in {path}, got {count}: {before[:90]!r}")
-                  content = content.replace(before, after, 1)
-              path.write_text(content)
+              original = path.read_text()
+              updated = transform(original)
+              if updated == original:
+                  raise SystemExit(f"No expected changes applied to {path}")
+              path.write_text(updated)
               print(f"Patched {path}")
+
+          patch("Services/AlarmSchedulerService.swift", lambda s:
+              s.replace('alarm.label.isEmpty ? "Будильник Lunaris" : alarm.label',
+                        '(alarm.label ?? "").isEmpty ? "Будильник Lunaris" : (alarm.label ?? "Будильник Lunaris")'))
+
+          def smart_alarm(s):
+              s = s.replace('.navigationTitle(alarm.label)', '.navigationTitle(alarm.label ?? "Будильник")')
+              s = s.replace('\nextension AlarmEntity: Identifiable {}\n', '\n')
+              return s
+          patch("Views/Alarm/SmartAlarmSetupView.swift", smart_alarm)
+
+          def wake_alarm(s):
+              s = s.replace('Text(alarm.label.isEmpty ? "Будильник" : alarm.label)',
+                            'Text((alarm.label ?? "").isEmpty ? "Будильник" : (alarm.label ?? "Будильник"))')
+              s = s.replace('targetVolume: alarm.volume', 'targetVolume: Float(alarm.volume)')
+              return s
+          patch("Views/Alarm/WakeAlarmView.swift", wake_alarm)
+
+          patch("ViewModels/PaywallViewModel.swift", lambda s:
+              s.replace('import Foundation', 'import Foundation\nimport StoreKit', 1))
+
+          def settings(s):
+              pattern = r'            let state = await HealthKitService\.shared\.requestAuthorization\(\)\n            healthKitState = state\n            user\?\.healthKitAuthorized = \(state == \.authorized\)\n            save\(\)'
+              replacement = '''            do {
+                  let state = try await HealthKitService.shared.requestAuthorization()
+                  healthKitState = state
+                  user?.healthKitAuthorized = (state == .authorized)
+                  save()
+              } catch {
+                  healthKitState = .denied
+                  errorMessage = error.localizedDescription
+              }'''
+              return re.sub(pattern, replacement, s, count=1)
+          patch("ViewModels/SettingsViewModel.swift", settings)
+
+          def sound_library(s):
+              old = '            .background(isPlaying ? LunarisColor.accentBlue.opacity(0.3) : .ultraThinMaterial, in: RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous))'
+              new = '''            .background {
+                  RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous)
+                      .fill(.ultraThinMaterial)
+                      .overlay {
+                          if isPlaying {
+                              RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous)
+                                  .fill(LunarisColor.accentBlue.opacity(0.3))
+                          }
+                      }
+              }'''
+              return s.replace(old, new)
+          patch("Views/Sounds/SoundLibraryView.swift", sound_library)
+
+          for relative, declaration in [
+              ("Views/Profile/ProfileView.swift", "extension AchievementEntity: Identifiable {}"),
+              ("Views/Stats/SnoringAnalysisView.swift", "extension AudioEventEntity: Identifiable {}"),
+              ("Views/Stats/CalendarView.swift", "extension SleepSessionEntity: Identifiable {}"),
+          ]:
+              patch(relative, lambda s, d=declaration: s.replace("\n" + d + "\n", "\n"))
+
           print("Swift source patches applied")
           PY
 
