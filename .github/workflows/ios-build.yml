@@ -20,6 +20,83 @@ jobs:
           unzip -q Lunaris_SleepApp.zip -d source
           test -d source/SleepApp.xcodeproj
 
+      - name: Patch Swift compile errors
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("source/SleepApp")
+          changes = {
+              "Services/AlarmSchedulerService.swift": [
+                  ('alarm.label.isEmpty ? "Будильник Lunaris" : alarm.label',
+                   '(alarm.label ?? "").isEmpty ? "Будильник Lunaris" : (alarm.label ?? "Будильник Lunaris")'),
+              ],
+              "Views/Alarm/SmartAlarmSetupView.swift": [
+                  ('.navigationTitle(alarm.label)', '.navigationTitle(alarm.label ?? "Будильник")'),
+                  ('\nextension AlarmEntity: Identifiable {}\n', '\n'),
+              ],
+              "Views/Alarm/WakeAlarmView.swift": [
+                  ('Text(alarm.label.isEmpty ? "Будильник" : alarm.label)',
+                   'Text((alarm.label ?? "").isEmpty ? "Будильник" : (alarm.label ?? "Будильник"))'),
+                  ('targetVolume: alarm.volume', 'targetVolume: Float(alarm.volume)'),
+              ],
+              "ViewModels/PaywallViewModel.swift": [
+                  ('import Foundation', 'import Foundation\nimport StoreKit'),
+              ],
+              "ViewModels/SettingsViewModel.swift": [
+                  ('''            let state = await HealthKitService.shared.requestAuthorization()
+                      healthKitState = state
+                      user?.healthKitAuthorized = (state == .authorized)
+                      save()''',
+                   '''            do {
+                          let state = try await HealthKitService.shared.requestAuthorization()
+                          healthKitState = state
+                          user?.healthKitAuthorized = (state == .authorized)
+                          save()
+                      } catch {
+                          healthKitState = .denied
+                          errorMessage = error.localizedDescription
+                      }'''),
+              ],
+              "Views/Sounds/SoundLibraryView.swift": [
+                  ('''            .background(isPlaying ? LunarisColor.accentBlue.opacity(0.3) : .ultraThinMaterial, in: RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous))''',
+                   '''            .background {
+                          RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous)
+                              .fill(.ultraThinMaterial)
+                              .overlay {
+                                  if isPlaying {
+                                      RoundedRectangle(cornerRadius: LunarisRadius.medium, style: .continuous)
+                                          .fill(LunarisColor.accentBlue.opacity(0.3))
+                                  }
+                              }
+                      }'''),
+              ],
+              "Views/Profile/ProfileView.swift": [
+                  ('\nextension AchievementEntity: Identifiable {}\n', '\n'),
+              ],
+              "Views/Stats/SnoringAnalysisView.swift": [
+                  ('\nextension AudioEventEntity: Identifiable {}\n', '\n'),
+              ],
+              "Views/Stats/CalendarView.swift": [
+                  ('\nextension SleepSessionEntity: Identifiable {}\n', '\n'),
+              ],
+          }
+
+          for relative, replacements in changes.items():
+              path = root / relative
+              if not path.is_file():
+                  raise SystemExit(f"Expected source file missing: {path}")
+              content = path.read_text()
+              for before, after in replacements:
+                  count = content.count(before)
+                  if count != 1:
+                      raise SystemExit(f"Expected exactly one match in {path}, got {count}: {before[:90]!r}")
+                  content = content.replace(before, after, 1)
+              path.write_text(content)
+              print(f"Patched {path}")
+          print("Swift source patches applied")
+          PY
+
       - name: Normalize and validate Core Data model
         run: |
           python3 - <<'PY'
