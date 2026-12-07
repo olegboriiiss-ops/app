@@ -140,7 +140,7 @@ jobs:
       - name: Inspect remaining onboarding compiler error
         run: |
           echo "----- OnboardingSetupView.swift lines 85-115 -----"
-          nl -ba source/SleepApp/Views/Auth/OnboardingSetupView.swift | sed -n '85,115'
+          awk 'NR >= 85 && NR <= 115 { printf "%4d %s\\n", NR, $0 }' source/SleepApp/Views/Auth/OnboardingSetupView.swift
 
       - name: Show Xcode project schemes
         run: xcodebuild -list -project source/SleepApp.xcodeproj
