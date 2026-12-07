@@ -20,40 +20,31 @@ jobs:
           unzip -q Lunaris_SleepApp.zip -d source
           test -d source/SleepApp.xcodeproj
 
-      - name: Repair missing Core Data attribute types
+      - name: Validate Core Data model
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
 
           model = Path("source/SleepApp/Resources/SleepApp.xcdatamodeld/SleepApp.xcdatamodel/contents")
-          tree = ET.parse(model)
-          root = tree.getroot()
-
-          def tag(element):
-              return element.tag.rsplit("}", 1)[-1]
-
-          parents = {child: parent for parent in root.iter() for child in parent}
-          repaired = []
-          unresolved = []
-          for attribute in root.iter():
-              if tag(attribute) != "attribute":
+          if not model.is_file():
+              raise SystemExit(f"Core Data model not found: {model}")
+          root = ET.parse(model).getroot()
+          attributes = []
+          for entity in root.iter():
+              if entity.tag.rsplit("}", 1)[-1] != "entity":
                   continue
-              attribute_type = (attribute.get("attributeType") or "").strip()
-              if attribute_type.lower() in ("", "undefined"):
-                  entity = parents.get(attribute)
-                  while entity is not None and tag(entity) != "entity":
-                      entity = parents.get(entity)
-                  entity_name = entity.get("name") if entity is not None else "UnknownEntity"
-                  attribute_name = attribute.get("name", "unnamed")
-                  attribute.set("attributeType", "Integer 64")
-                  repaired.append(f"{entity_name}.{attribute_name} (was {attribute_type or 'missing'})")
-
-          tree.write(model, encoding="UTF-8", xml_declaration=True)
-          print("Repaired Core Data attributes:", ", ".join(repaired) if repaired else "none")
-          if not repaired:
-              print("Model root tag:", root.tag)
-              print("Root children:", [child.tag for child in root])
+              for attribute in entity:
+                  if attribute.tag.rsplit("}", 1)[-1] == "attribute":
+                      attributes.append((entity.get("name"), attribute.get("name"), attribute.get("attributeType")))
+          undefined = [(e, n, t) for e, n, t in attributes if not t or t.strip().lower() == "undefined"]
+          print(f"Core Data model: {model}")
+          print(f"Entities/attributes inspected: {len(attributes)}")
+          print("Attribute types:")
+          for entity, name, kind in attributes:
+              print(f"  {entity}.{name}: {kind}")
+          if undefined:
+              raise SystemExit("Undefined Core Data attribute types: " + ", ".join(f"{e}.{n}" for e, n, _ in undefined))
           PY
 
       - name: Show Xcode project schemes
