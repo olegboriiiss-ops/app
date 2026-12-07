@@ -19,6 +19,25 @@ jobs:
           unzip -q Lunaris_SleepApp.zip -d source
           test -d source/SleepApp.xcodeproj
 
+      - name: Repair missing Core Data attribute types
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          model = Path("source/SleepApp/Resources/SleepApp.xcdatamodeld/SleepApp.xcdatamodel/contents")
+          tree = ET.parse(model)
+          root = tree.getroot()
+          repaired = []
+          for entity in root.findall(".//entity"):
+              for attribute in entity.findall("attribute"):
+                  if not attribute.get("attributeType"):
+                      attribute.set("attributeType", "Integer 64")
+                      repaired.append(f"{entity.get('name')}.{attribute.get('name')}")
+          tree.write(model, encoding="UTF-8", xml_declaration=True)
+          print("Added Integer 64 type to:", ", ".join(repaired) if repaired else "none")
+          PY
+
       - name: Show Xcode project schemes
         run: xcodebuild -list -project source/SleepApp.xcodeproj
 
