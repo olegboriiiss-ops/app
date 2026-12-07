@@ -89,6 +89,18 @@ jobs:
               return s.replace(old, new)
           patch("Views/Sounds/SoundLibraryView.swift", sound_library)
 
+          def onboarding(s):
+              # The closure is invoked from a SwiftUI escaping view-builder closure.
+              s2, count = re.subn(r'\bcontrol:\s*(\(\)\s*->)', r'control: @escaping \1', s, count=1)
+              if count == 0:
+                  print("Onboarding control signature not matched")
+                  for i, line in enumerate(s.splitlines(), 1):
+                      if 78 <= i <= 86:
+                          print(f"{i}: {line}")
+              return s2
+          patch("Views/Auth/OnboardingSetupView.swift", onboarding)
+
+
           for relative, declaration in [
               ("Views/Profile/ProfileView.swift", "extension AchievementEntity: Identifiable {}"),
               ("Views/Stats/SnoringAnalysisView.swift", "extension AudioEventEntity: Identifiable {}"),
