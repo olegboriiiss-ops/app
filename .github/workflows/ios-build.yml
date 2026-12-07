@@ -30,11 +30,16 @@ jobs:
           tree = ET.parse(model)
           root = tree.getroot()
           repaired = []
-          for entity in root.findall(".//entity"):
-              for attribute in entity.findall("attribute"):
-                  if not attribute.get("attributeType"):
-                      attribute.set("attributeType", "Integer 64")
-                      repaired.append(f"{entity.get('name')}.{attribute.get('name')}")
+          parents = {child: parent for parent in root.iter() for child in parent}
+          for attribute in root.iter("attribute"):
+              attribute_type = (attribute.get("attributeType") or "").strip()
+              if attribute_type in ("", "Undefined"):
+                  entity = parents.get(attribute)
+                  while entity is not None and entity.tag != "entity":
+                      entity = parents.get(entity)
+                  entity_name = entity.get("name") if entity is not None else "UnknownEntity"
+                  attribute.set("attributeType", "Integer 64")
+                  repaired.append(f"{entity_name}.{attribute.get('name')} (was {attribute_type or 'missing'})")
           tree.write(model, encoding="UTF-8", xml_declaration=True)
           print("Added Integer 64 type to:", ", ".join(repaired) if repaired else "none")
           PY
