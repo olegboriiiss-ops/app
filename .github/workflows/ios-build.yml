@@ -1,0 +1,52 @@
+name: Build Lunaris iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Lunaris_SleepApp.zip"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack Lunaris project
+        run: |
+          unzip -q Lunaris_SleepApp.zip -d source
+          test -d source/SleepApp.xcodeproj
+
+      - name: Show Xcode project schemes
+        run: xcodebuild -list -project source/SleepApp.xcodeproj
+
+      - name: Build for iOS
+        run: |
+          xcodebuild \
+            -project source/SleepApp.xcodeproj \
+            -scheme SleepApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/SleepApp.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          zip -qr ../../Lunaris-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunaris-unsigned-IPA
+          path: Lunaris-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
